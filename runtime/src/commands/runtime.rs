@@ -3265,7 +3265,7 @@ fn list_run_attach_candidates(run_dir: &std::path::Path) -> Vec<std::path::PathB
 
 /// 设置里已同步/导入的模板文件（供「上传」按名选用）
 fn list_template_upload_candidates() -> Vec<std::path::PathBuf> {
-    let _ = crate::templates::ensure_template_files();
+    let _ = crate::templates::list_templates_for_host();
     let dir = crate::templates::templates_dir();
     let mut out = Vec::new();
     let mut seen = std::collections::HashSet::new();

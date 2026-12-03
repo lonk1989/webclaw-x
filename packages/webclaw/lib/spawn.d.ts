@@ -34,8 +34,10 @@ export interface RunLiteOptions {
 }
 /** Write control/cancel so lite's AtomicBool polls pick it up quickly. */
 export declare function writeCancelMarker(home: string): void;
+/** Drop leftover control/cancel (idle stop/restart) so the next run is not aborted. */
+export declare function clearCancelMarker(home: string): boolean;
 /** Cancel in-flight early-HITL child (Host Stop / webclaw_cancel). */
-export declare function cancelActiveHitl(home?: string): boolean;
+export declare function cancelActiveHitl(_home?: string): boolean;
 /**
  * Run webclaw-lite with argv; merges WEBCLAW_* env.
  * Pass `signal` so Host Stop aborts the child; pass `earlyHitl:true` for captcha pause.

@@ -39,7 +39,7 @@ Deterministic browser RPA driven by **Chinese natural-language recipes** stored 
 | Mode | When | Tools |
 |------|------|-------|
 | **Replay (default)** | Full recipe / path / frozen file | `webclaw_run` (+ param confirm when needed) |
-| **Scripts** | Local Rhai Excel/file library (no browser) | `webclaw_read_table` → `webclaw_script_list` → `webclaw_script_run` |
+| **Scripts** | Rhai Excel/file library (local + enterprise public; no browser) | `webclaw_read_table` → `webclaw_script_list` → `webclaw_script_run(name=…)`；菜谱写「调用脚本」时直接 `webclaw_script_run`，勿把脚本全文塞进 `webclaw_run` |
 | **Authoring** | New / unknown site, no complete recipe | `webclaw_probe` ↔ short `webclaw_run` |
 | **Freeze** | Path works and should be kept | `webclaw_freeze` |
 
@@ -50,7 +50,8 @@ Deterministic browser RPA driven by **Chinese natural-language recipes** stored 
 3. Chat attachments are one-shot. Durable library: `webclaw_import` / `webclaw_freeze`. Successful `webclaw_run` / `webclaw_script_run` **opt-in promotes** to workspace `outputs/webclaw-…/` for 资料库: always `downloads/` + `files/`; plus paths in run_dir `library-manifest.jsonl` (user「截图」、AI 分析报告、有数据行的采集 CSV/JSON). Not promoted: `documents/`/`screenshots/` blind scan, `页面采集-*.md`, failure dumps, live-preview / executions. Defense: Fengxing `library.json` `denyNamePatterns` may include `failure`, `^页面采集`, `^live-`.
 3b. **Excel**: Unknown file → `webclaw_read_table(path)` (embedded calamine; **never** pip xlrd/openpyxl for a first look). Known job → `webclaw_script_list` → `webclaw_script_run`.
 3c. **Cross-run files (download then script)**: Prefer one recipe that downloads then runs the script in the **same** `run_dir`. If already split: `webclaw_script_run(..., fromRunDir=<prior run_dir>)` or `inputPaths` to the xls/xlsx — **never** PowerShell/`Copy-Item`/`cp` between `webclaw/runs/.../downloads`. Do not dig other tasks’ AppData run folders.
-3c2. **Scripts**: Only `webclaw_script_run` names from `webclaw_script_list`. Never run「测试脚本」/markdown/JS probes — those are not Rhai and yield `Syntax error: Unexpected '用'`. For 考勤合并 use exact name `合并考勤数据`.
+3c2. **Scripts**: Prefer names from `webclaw_script_list` (local **and** enterprise public when logged in). Management-console Rhai scripts (e.g. `按月审核未报工人员`) are run with `webclaw_script_run(name=…)` — list may lag; **never** say「脚本不存在」only because list missed them; **never** paste script source into `webclaw_run`. Never run「测试脚本」/markdown/JS probes — those are not Rhai and yield `Syntax error: Unexpected '用'`. For 考勤合并 use exact name `合并考勤数据`.
+3c3. **Templates**: Enterprise Office templates sync into the local templates library when corp-session is present. Rhai uses `find_template` / `copy_template` (filename match), not workspace PATH lookup. Do **not** treat Host-extracted Office text as a disk file; if a filled path is given, report that path as-is.
 3d. **Images / no multimodal**: `webclaw_vision_status` first. If `preferOcr` / `supportsImage=false` → `webclaw_ocr_image(path)` and reason on **text only**. If `supportsImage=true` → model may read the image. Captcha HITL auto-OCRs when preferOcr.
 4. **Install**: Windows / macOS (arm64) plugin auto-downloads lite. Intel Mac / Linux: build `runtime/` or set `binaryPath`. Gatekeeper: `xattr -d com.apple.quarantine ~/.webclaw/bin/webclaw-lite`
 5. Never turn a long user recipe into multi-round probe

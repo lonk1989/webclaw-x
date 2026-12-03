@@ -2,6 +2,7 @@
  * Host control-plane helpers (parity with Python MCP jobs/status_fast):
  * busy / HITL / cancel marker / soft|hard reset — no lite spawn required for inspect.
  */
+export { clearCancelMarker } from './spawn.js';
 export type AgentPhase = 'idle' | 'running' | 'need_human' | 'busy' | 'cancelling' | 'cancelled' | 'done';
 export interface NeedHumanSnap {
     readonly prompt_id?: string;
@@ -61,7 +62,6 @@ export declare function inspectControlPlane(home: string, opts?: {
 }): ControlPlaneSnapshot;
 /** Remove orphan waiting_human.json (keep current live run_dir when in-process HITL). */
 export declare function clearStaleHitlMarkers(home: string, keepRunDir?: string): string[];
-export declare function clearCancelMarker(home: string): boolean;
 /**
  * Abandon stuck runs: cancel in-process → clear jobs/markers/HITL orphans.
  * hard=true only signals browserStopRequested; caller runs browser stop.

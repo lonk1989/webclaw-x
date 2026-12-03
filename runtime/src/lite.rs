@@ -1831,6 +1831,8 @@ fn scripts_run_cli(args: &[String]) -> Result<(), String> {
             script.name
         ));
     }
+    // 合并云端公开模板落盘，保证 find_template 能扫到企业模板库文件
+    let _ = crate::templates::list_templates_for_host();
     let _ = crate::zhj_remote::ensure_templates_for_script(&script.name);
     let _ = crate::templates::ensure_template_files();
 

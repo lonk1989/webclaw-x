@@ -12,7 +12,14 @@ import {
   unlinkSync,
 } from 'node:fs'
 import { join } from 'node:path'
-import { cancelActiveHitl, hasActiveHitl, writeCancelMarker } from './spawn.js'
+import {
+  cancelActiveHitl,
+  clearCancelMarker,
+  hasActiveHitl,
+  writeCancelMarker,
+} from './spawn.js'
+
+export { clearCancelMarker } from './spawn.js'
 import { clearLiveFocus } from './live-focus.js'
 
 export type AgentPhase =
@@ -302,10 +309,6 @@ export function clearStaleHitlMarkers(home: string, keepRunDir?: string): string
     /* ignore */
   }
   return cleared
-}
-
-export function clearCancelMarker(home: string): boolean {
-  return safeUnlink(join(home, 'control', 'cancel'))
 }
 
 /**

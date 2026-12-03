@@ -582,7 +582,20 @@ async function resolveNeedHumanWithUser(
         answered.answers.find(a => a.id === 'webclaw-captcha') || answered.answers[0]
       code = (row?.custom?.trim() || row?.selected?.[0]?.trim() || '').trim()
     } catch {
-      // User cancelled / no provider / aborted — surface NEED_HUMAN to the model.
+      // Host Stop / user dismiss — tear down parked lite; do not leave Chrome orphaned.
+      if (opts.exec.signal?.aborted) {
+        cancelActiveHitl(opts.home)
+        return {
+          ok: false,
+          cancelled: true,
+          code: 'RUN_CANCELLED',
+          error: '用户停止了任务（验证码等待已取消）',
+          run_dir: runDir,
+          recipePath: opts.finalizeCtx.path,
+          params: opts.finalizeCtx.mergedParams,
+        }
+      }
+      // No provider / soft failure — surface NEED_HUMAN to the model.
       return finalizeRunResult(current, opts.finalizeCtx)
     }
 
@@ -845,6 +858,21 @@ export function apply(ctx: Context, config: Config): void {
     logSoftHitlReady(ctx)
     return () => {
       askUserQuestions = null
+    }
+  })
+
+  // Host Stop aborts the agent turn; after early HITL the tool may already have
+  // returned, so also tear down any parked lite/Chrome on aborted turn/end.
+  ctx.on('session/event', (_session, event) => {
+    if (event?.type !== 'turn/end') return
+    const reason = (event.data as { reason?: { kind?: string } } | undefined)?.reason
+    if (reason?.kind !== 'aborted') return
+    try {
+      const home = resolveWebclawHome({ webclawHome: config.webclawHome })
+      cancelActiveHitl(home)
+      writeCancelMarker(home)
+    } catch {
+      /* best-effort stop cleanup */
     }
   })
 
@@ -1744,7 +1772,7 @@ export function apply(ctx: Context, config: Config): void {
         defineTool({
           name: 'webclaw_script_list',
           description:
-            'List local Rhai business scripts (Excel/file ops: e.g. 合并考勤数据). No browser. WeChat-local scripts are hidden. Prefer these over Python for tabular office work when a matching script exists.',
+            'List Rhai business scripts for Excel/file ops (e.g. 合并考勤数据、按月审核未报工人员). Includes local library plus enterprise public scripts when corp-session is present. No browser. WeChat-local / non-Rhai entries are hidden. If a management-console script name is missing here, still try webclaw_script_run(name=…) — do not claim the script does not exist.',
           parameters: {},
           output: {
             schema: { type: 'object', additionalProperties: true },
@@ -1785,7 +1813,7 @@ export function apply(ctx: Context, config: Config): void {
         defineTool({
           name: 'webclaw_script_run',
           description:
-            'Run a local Rhai business script by name (no Chrome). Excel/file merges etc. WeChat-local scripts are refused. Pass args as free text after the name (e.g. 山西阳泉 2026-07). To reuse a prior browser download run, pass fromRunDir=<that run_dir> or inputPaths — NEVER shell Copy-Item/cp under %LOCALAPPDATA%/webclaw/runs or borrow another task’s downloads folder.',
+            'Run a Rhai business script by name (no Chrome): local library or enterprise public agent_script (fetched via corp-session). Excel/file merges / 按月审核未报工人员 etc. WeChat-local / non-Rhai refused. Pass args as free text after the name (e.g. 山西阳泉 2026-07). To reuse a prior browser download run, pass fromRunDir=<that run_dir> or inputPaths — NEVER shell Copy-Item/cp under %LOCALAPPDATA%/webclaw/runs or borrow another task’s downloads folder.',
           parameters: {
             name: {
               type: 'string',

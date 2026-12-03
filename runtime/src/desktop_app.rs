@@ -869,7 +869,7 @@ fn reset_assert_script_cmd(id: String) -> Result<crate::assert_scripts::AssertSc
 
 #[tauri::command]
 fn list_templates_cmd() -> Result<Vec<templates::TemplateDef>, String> {
-    templates::list_templates()
+    templates::list_templates_for_host()
 }
 
 #[tauri::command]

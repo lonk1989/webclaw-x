@@ -198,13 +198,18 @@ fn get_json(session: &CorpSession, url: &str) -> Result<Value, String> {
         let preview: String = text.chars().take(160).collect();
         format!("响应异常 HTTP {}：{}", status.as_u16(), preview)
     })?;
-    let code = value.get("code").and_then(|c| c.as_i64()).unwrap_or(0);
-    if code != 200 {
-        let msg = value
-            .get("msg")
-            .and_then(|m| m.as_str())
-            .unwrap_or("未知错误");
-        return Err(format!("接口错误 code={code}: {msg}"));
+    // R.ok → 有 code；TableDataInfo pageList 可能无 code、只有 rows/total
+    if let Some(code) = value.get("code").and_then(|c| c.as_i64()) {
+        if code != 200 {
+            let msg = value
+                .get("msg")
+                .and_then(|m| m.as_str())
+                .unwrap_or("未知错误");
+            return Err(format!("接口错误 code={code}: {msg}"));
+        }
+    } else if !status.is_success() {
+        let preview: String = text.chars().take(160).collect();
+        return Err(format!("HTTP {}：{}", status.as_u16(), preview));
     }
     Ok(value)
 }
@@ -229,6 +234,87 @@ fn id_string(v: &Value) -> String {
     }
 }
 
+fn parse_script_row(row: &Value) -> Option<RemoteScriptRow> {
+    let row_name = row
+        .get("name")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim();
+    if row_name.is_empty() {
+        return None;
+    }
+    let content = row
+        .get("content")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    if content.trim().is_empty() {
+        return None;
+    }
+    Some(RemoteScriptRow {
+        script_id: id_string(row.get("scriptId").unwrap_or(&Value::Null)),
+        name: row_name.to_string(),
+        content,
+        remark: row
+            .get("remark")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string(),
+    })
+}
+
+/// 列出企业网关公开脚本（需 corp-session）；分页拉全量，供 `scripts list` 合并展示。
+pub fn list_public_scripts() -> Result<Vec<RemoteScriptRow>, String> {
+    let Some(session) = load_corp_session() else {
+        return Ok(Vec::new());
+    };
+    let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::<String>::new();
+    let mut page: u32 = 1;
+    const PAGE_SIZE: u32 = 50;
+    loop {
+        let t = chrono_millis();
+        let url = format!(
+            "{}/script/pageList?pageNum={page}&pageSize={PAGE_SIZE}&isPublic=1&_t={t}",
+            session.agent_base
+        );
+        let value = get_json(&session, &url)?;
+        let rows = page_rows(&value);
+        let page_len = rows.len() as u32;
+        if rows.is_empty() {
+            break;
+        }
+        for row in &rows {
+            if let Some(parsed) = parse_script_row(row) {
+                let key = if parsed.script_id.is_empty() {
+                    parsed.name.clone()
+                } else {
+                    parsed.script_id.clone()
+                };
+                if seen.insert(key) {
+                    out.push(parsed);
+                }
+            }
+        }
+        let total = value
+            .pointer("/data/total")
+            .or_else(|| value.get("total"))
+            .and_then(|v| v.as_u64())
+            .unwrap_or(0);
+        if total > 0 && (out.len() as u64) >= total {
+            break;
+        }
+        if page_len < PAGE_SIZE {
+            break;
+        }
+        page += 1;
+        if page > 40 {
+            break;
+        }
+    }
+    Ok(out)
+}
+
 /// 按名称模糊查询公开脚本；优先精确名匹配。
 pub fn fetch_script_by_name(name: &str) -> Result<Option<RemoteScriptRow>, String> {
     let name = name.trim();
@@ -247,38 +333,16 @@ pub fn fetch_script_by_name(name: &str) -> Result<Option<RemoteScriptRow>, Strin
     let value = get_json(&session, &url)?;
     let mut best: Option<RemoteScriptRow> = None;
     for row in page_rows(&value) {
-        let row_name = row
-            .get("name")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .trim();
-        if row_name.is_empty() {
+        let Some(parsed) = parse_script_row(row) else {
             continue;
-        }
-        let content = row
-            .get("content")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .to_string();
-        if content.trim().is_empty() {
-            continue;
-        }
-        let parsed = RemoteScriptRow {
-            script_id: id_string(row.get("scriptId").unwrap_or(&Value::Null)),
-            name: row_name.to_string(),
-            content,
-            remark: row
-                .get("remark")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_string(),
         };
+        let row_name = parsed.name.clone();
         if row_name == name {
             return Ok(Some(parsed));
         }
-        if name.starts_with(row_name)
+        if name.starts_with(&row_name)
             || row_name.contains(name)
-            || name.contains(row_name)
+            || name.contains(&row_name)
         {
             let take = match &best {
                 None => true,
@@ -290,6 +354,86 @@ pub fn fetch_script_by_name(name: &str) -> Result<Option<RemoteScriptRow>, Strin
         }
     }
     Ok(best)
+}
+
+fn parse_template_row(row: &Value) -> Option<RemoteTemplateRow> {
+    let row_name = row
+        .get("name")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim();
+    let oss_id = id_string(row.get("ossId").unwrap_or(&Value::Null));
+    if row_name.is_empty() || oss_id.is_empty() {
+        return None;
+    }
+    Some(RemoteTemplateRow {
+        template_id: id_string(row.get("templateId").unwrap_or(&Value::Null)),
+        name: row_name.to_string(),
+        oss_id,
+        script_name: row
+            .get("scriptName")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim()
+            .to_string(),
+        description: row
+            .get("description")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string(),
+    })
+}
+
+/// 列出企业网关公开模板（需 corp-session）；分页拉全量，供本机 templates 合并。
+pub fn list_public_templates() -> Result<Vec<RemoteTemplateRow>, String> {
+    let Some(session) = load_corp_session() else {
+        return Ok(Vec::new());
+    };
+    let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::<String>::new();
+    let mut page: u32 = 1;
+    const PAGE_SIZE: u32 = 50;
+    loop {
+        let t = chrono_millis();
+        let url = format!(
+            "{}/template/pageList?pageNum={page}&pageSize={PAGE_SIZE}&isPublic=1&_t={t}",
+            session.agent_base
+        );
+        let value = get_json(&session, &url)?;
+        let rows = page_rows(&value);
+        let page_len = rows.len() as u32;
+        if rows.is_empty() {
+            break;
+        }
+        for row in &rows {
+            if let Some(parsed) = parse_template_row(row) {
+                let key = if parsed.template_id.is_empty() {
+                    parsed.oss_id.clone()
+                } else {
+                    parsed.template_id.clone()
+                };
+                if seen.insert(key) {
+                    out.push(parsed);
+                }
+            }
+        }
+        let total = value
+            .pointer("/data/total")
+            .or_else(|| value.get("total"))
+            .and_then(|v| v.as_u64())
+            .unwrap_or(0);
+        if total > 0 && (out.len() as u64) >= total {
+            break;
+        }
+        if page_len < PAGE_SIZE {
+            break;
+        }
+        page += 1;
+        if page > 40 {
+            break;
+        }
+    }
+    Ok(out)
 }
 
 /// 按模板名查询；`name` 可部分匹配（如「考勤记录表」）。
@@ -310,35 +454,14 @@ pub fn fetch_template_by_name(name: &str) -> Result<Option<RemoteTemplateRow>, S
     let value = get_json(&session, &url)?;
     let mut best: Option<RemoteTemplateRow> = None;
     for row in page_rows(&value) {
-        let row_name = row
-            .get("name")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .trim();
-        let oss_id = id_string(row.get("ossId").unwrap_or(&Value::Null));
-        if row_name.is_empty() || oss_id.is_empty() {
+        let Some(parsed) = parse_template_row(row) else {
             continue;
-        }
-        let parsed = RemoteTemplateRow {
-            template_id: id_string(row.get("templateId").unwrap_or(&Value::Null)),
-            name: row_name.to_string(),
-            oss_id,
-            script_name: row
-                .get("scriptName")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .trim()
-                .to_string(),
-            description: row
-                .get("description")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_string(),
         };
+        let row_name = parsed.name.clone();
         if row_name == name {
             return Ok(Some(parsed));
         }
-        if row_name.contains(name) || name.contains(row_name) {
+        if row_name.contains(name) || name.contains(&row_name) {
             let take = match &best {
                 None => true,
                 Some(b) => row_name.chars().count() > b.name.chars().count(),
@@ -351,53 +474,17 @@ pub fn fetch_template_by_name(name: &str) -> Result<Option<RemoteTemplateRow>, S
     Ok(best)
 }
 
-/// 列出某脚本关联的公开模板（扫一页公开模板后按 scriptName 过滤）。
+/// 列出某脚本关联的公开模板（按 scriptName 过滤；分页扫公开模板）。
 pub fn list_templates_for_script(script_name: &str) -> Result<Vec<RemoteTemplateRow>, String> {
     let script_name = script_name.trim();
     if script_name.is_empty() {
         return Ok(Vec::new());
     }
-    let Some(session) = load_corp_session() else {
-        return Ok(Vec::new());
-    };
-    let t = chrono_millis();
-    let url = format!(
-        "{}/template/pageList?pageNum=1&pageSize=50&isPublic=1&_t={t}",
-        session.agent_base
-    );
-    let value = get_json(&session, &url)?;
-    let mut out = Vec::new();
-    for row in page_rows(&value) {
-        let sn = row
-            .get("scriptName")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .trim();
-        if sn != script_name {
-            continue;
-        }
-        let row_name = row
-            .get("name")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .trim();
-        let oss_id = id_string(row.get("ossId").unwrap_or(&Value::Null));
-        if row_name.is_empty() || oss_id.is_empty() {
-            continue;
-        }
-        out.push(RemoteTemplateRow {
-            template_id: id_string(row.get("templateId").unwrap_or(&Value::Null)),
-            name: row_name.to_string(),
-            oss_id,
-            script_name: sn.to_string(),
-            description: row
-                .get("description")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_string(),
-        });
-    }
-    Ok(out)
+    let all = list_public_templates()?;
+    Ok(all
+        .into_iter()
+        .filter(|row| row.script_name.trim() == script_name)
+        .collect())
 }
 
 fn oss_file_name(session: &CorpSession, oss_id: &str) -> Option<String> {

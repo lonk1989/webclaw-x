@@ -329,6 +329,18 @@ async fn run_recipe_async(cli: CliArgs) -> Result<(), String> {
     run_recipe_async_inner(cli, true, task_id).await
 }
 
+/// Remove a leftover `<WEBCLAW_HOME>/control/cancel` from a prior idle stop/restart
+/// so the new watch does not immediately abort (~300ms race).
+fn clear_stale_external_cancel_marker() {
+    crate::task_run::clear_cancel_pending();
+    let home = match std::env::var("WEBCLAW_HOME") {
+        Ok(h) if !h.trim().is_empty() => h,
+        _ => return,
+    };
+    let flag = PathBuf::from(home.trim()).join("control").join("cancel");
+    let _ = std::fs::remove_file(&flag);
+}
+
 /// 另一进程写入 `<WEBCLAW_HOME>/control/cancel` 时，打断当前 run（含 AI 等待与长步骤）。
 fn spawn_external_cancel_watch(control: TaskControl) {
     let home = match std::env::var("WEBCLAW_HOME") {
@@ -383,6 +395,9 @@ async fn run_recipe_async_inner(
     // 「登录」步会先打开入口 URL；仅当页面需要填表且 vault 无凭据时再失败提示。
 
     let task_id = task_id;
+    // Idle `webclaw_browser restart/stop` writes control/cancel and must not
+    // cancel the *next* intentional run — clear before arming the watch.
+    clear_stale_external_cancel_marker();
     let control = TaskControl::new();
     crate::task_run::register_current_job(control.clone());
     spawn_external_cancel_watch(control.clone());

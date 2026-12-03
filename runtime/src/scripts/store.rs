@@ -369,9 +369,57 @@ pub fn is_host_runnable_script(s: &ScriptDef) -> bool {
 }
 
 /// Host / lite `scripts list` 可见脚本（排除微信本地资源类与非 Rhai 正文）。
+/// 有企业会话时合并云端公开 Rhai 脚本（管理端脚本库），避免 list 只有本机内置、模型误判「脚本不存在」。
 pub fn list_scripts_for_host() -> Result<Vec<ScriptDef>, String> {
     let mut items = list_scripts()?;
     items.retain(is_host_runnable_script);
+    let local_names: std::collections::HashSet<String> =
+        items.iter().map(|s| s.name.clone()).collect();
+    match crate::zhj_remote::list_public_scripts() {
+        Ok(remote) => {
+            for row in remote {
+                if local_names.contains(&row.name) {
+                    continue;
+                }
+                if rhai_syntax_ok(&row.content).is_err() {
+                    continue;
+                }
+                match crate::zhj_remote::cache_remote_script(&row) {
+                    Ok(def) => {
+                        if is_host_runnable_script(&def)
+                            && !items.iter().any(|s| s.name == def.name)
+                        {
+                            items.push(def);
+                        }
+                    }
+                    Err(_) => {
+                        let def = ScriptDef {
+                            id: if row.script_id.is_empty() {
+                                format!("remote_{}", row.name)
+                            } else {
+                                format!("remote_{}", row.script_id)
+                            },
+                            name: row.name,
+                            description: if row.remark.is_empty() {
+                                "云端公开脚本".into()
+                            } else {
+                                row.remark
+                            },
+                            builtin: false,
+                            script: row.content,
+                            updated_at: Utc::now(),
+                        };
+                        if is_host_runnable_script(&def) {
+                            items.push(def);
+                        }
+                    }
+                }
+            }
+        }
+        Err(e) => {
+            eprintln!("[scripts] 合并云端公开脚本失败: {e}");
+        }
+    }
     Ok(items)
 }
 

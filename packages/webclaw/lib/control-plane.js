@@ -4,7 +4,8 @@
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, } from 'node:fs';
 import { join } from 'node:path';
-import { cancelActiveHitl, hasActiveHitl, writeCancelMarker } from './spawn.js';
+import { cancelActiveHitl, clearCancelMarker, hasActiveHitl, writeCancelMarker, } from './spawn.js';
+export { clearCancelMarker } from './spawn.js';
 import { clearLiveFocus } from './live-focus.js';
 function safeUnlink(path) {
     try {
@@ -241,9 +242,6 @@ export function clearStaleHitlMarkers(home, keepRunDir) {
         /* ignore */
     }
     return cleared;
-}
-export function clearCancelMarker(home) {
-    return safeUnlink(join(home, 'control', 'cancel'));
 }
 /**
  * Abandon stuck runs: cancel in-process → clear jobs/markers/HITL orphans.

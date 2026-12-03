@@ -151,6 +151,35 @@ pub fn list_templates() -> Result<Vec<TemplateDef>, String> {
     Ok(list)
 }
 
+/// Host / Rhai 可见模板：本机库 + 企业公开模板（有 corp-session 时下载落盘并登记）。
+/// `find_template` 扫的是 templates 目录，合并后云端文件才可被脚本命中。
+pub fn list_templates_for_host() -> Result<Vec<TemplateDef>, String> {
+    ensure_template_files()?;
+    match crate::zhj_remote::list_public_templates() {
+        Ok(remote) => {
+            let local_names: std::collections::HashSet<String> = list_templates()?
+                .into_iter()
+                .map(|t| t.name)
+                .collect();
+            for row in remote {
+                if local_names.contains(&row.name) {
+                    continue;
+                }
+                if let Err(e) = crate::zhj_remote::ensure_remote_template(&row) {
+                    eprintln!(
+                        "[templates] 同步云端模板「{}」失败: {e}",
+                        row.name
+                    );
+                }
+            }
+        }
+        Err(e) => {
+            eprintln!("[templates] 合并云端公开模板失败: {e}");
+        }
+    }
+    list_templates()
+}
+
 pub fn get_by_id(id: &str) -> Result<Option<TemplateDef>, String> {
     Ok(list_templates()?.into_iter().find(|t| t.id == id))
 }

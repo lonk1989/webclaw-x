@@ -227,6 +227,13 @@ pub fn register_current_job(ctrl: TaskControl) {
     *CURRENT_HOST_JOB.lock() = Some(ctrl);
 }
 
+/// Drop a stale pending-cancel without registering a job.
+/// Used when starting a fresh recipe so an idle `browser restart` / leftover
+/// `lite cancel` cannot poison the next run.
+pub fn clear_cancel_pending() {
+    CANCEL_PENDING.store(false, Ordering::SeqCst);
+}
+
 pub fn clear_current_job() {
     *CURRENT_HOST_JOB.lock() = None;
     CANCEL_PENDING.store(false, Ordering::SeqCst);
@@ -241,6 +248,10 @@ impl Drop for CurrentJobGuard {
 }
 
 /// 终止当前宿主机任务（取消标志 + 关掉任务浏览器）。
+///
+/// When no job is registered yet, still latches CANCEL_PENDING so a cancel that
+/// races ahead of `register_current_job` is honored. Callers starting a *fresh*
+/// intentional run must `clear_cancel_pending` first (see worker).
 pub fn cancel_current_job() -> bool {
     CANCEL_PENDING.store(true, Ordering::SeqCst);
     let Some(ctrl) = CURRENT_HOST_JOB.lock().clone() else {

@@ -6,7 +6,7 @@
  */
 
 import { spawn, type ChildProcess } from 'node:child_process'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -80,6 +80,16 @@ export function writeCancelMarker(home: string): void {
   }
 }
 
+/** Drop leftover control/cancel (idle stop/restart) so the next run is not aborted. */
+export function clearCancelMarker(home: string): boolean {
+  try {
+    unlinkSync(join(home, 'control', 'cancel'))
+    return true
+  } catch {
+    return false
+  }
+}
+
 function killChildTree(child: ChildProcess): void {
   const pid = child.pid
   if (pid == null) return
@@ -117,10 +127,12 @@ function killChildTree(child: ChildProcess): void {
 }
 
 /** Cancel in-flight early-HITL child (Host Stop / webclaw_cancel). */
-export function cancelActiveHitl(home?: string): boolean {
+export function cancelActiveHitl(_home?: string): boolean {
   const hitl = activeHitl
   if (!hitl) {
-    if (home) writeCancelMarker(home)
+    // Idle stop/restart must not leave control/cancel — that raced the next
+    // webclaw_run (~300ms abort). Callers that need a cancel signal write the
+    // marker themselves (writeCancelMarker / lite cancel).
     return false
   }
   writeCancelMarker(hitl.home)
@@ -251,6 +263,11 @@ export function runLite(
     cancelActiveHitl(home)
   }
 
+  // Fresh recipe: drop stale cancel left by idle browser restart/stop.
+  if (args[0] === 'run') {
+    clearCancelMarker(home)
+  }
+
   return new Promise(resolve => {
     const child = spawn(env.binaryPath, [...args], {
       env: childEnv,
@@ -310,6 +327,12 @@ export function runLite(
     }
 
     const onAbort = (): void => {
+      // Early-HITL parks the child and resolves the tool promise; Host Stop must
+      // still cancel that parked run (listener stays after park).
+      if (activeHitl?.child === child) {
+        cancelActiveHitl(home)
+        return
+      }
       writeCancelMarker(home)
       killChildTree(child)
       finish({
@@ -349,11 +372,11 @@ export function runLite(
         const need = parseNeedHuman(line)
         if (!need) continue
         // Park child for human_reply resume; do not destroy stdio yet.
+        // Keep Host Stop abort wired — cancelActiveHitl via onAbort above.
         if (timer) {
           clearTimeout(timer)
           timer = null
         }
-        signal?.removeEventListener('abort', onAbort)
         activeHitl = {
           child,
           stdout,
@@ -488,7 +511,7 @@ export function resumeActiveHitl(
         lineBuf = lineBuf.slice(nl + 1)
         const need = parseNeedHuman(line)
         if (need && options.earlyHitl !== false) {
-          signal?.removeEventListener('abort', onAbort)
+          // Keep abort listener: Host Stop during nested captcha must still cancel.
           resolve({
             code: null,
             stdout: hitl.stdout,
