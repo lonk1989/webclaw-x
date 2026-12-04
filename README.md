@@ -5,7 +5,7 @@
 菜谱 = **指令（动词）** + **目标/参数**；中英动词同一回放路径（如 `打开`/`open`、`等待`/`wait`、`采集`/`collect`）。
 
 > 仓库：<https://github.com/lonk1989/webclaw-x>  
-> 当前发布：[v0.2.7](https://github.com/lonk1989/webclaw-x/releases/tag/v0.2.7)  
+> 当前发布：[v0.2.8](https://github.com/lonk1989/webclaw-x/releases/tag/v0.2.8)  
 > 打 `v*` 标签后 GitHub Actions（`.github/workflows/release.yml`）会构建并上传 **Windows x64 / macOS arm64 / Linux x64** 预编译；也可在 Actions 里对已有 tag 手动 Run workflow。
 
 ---

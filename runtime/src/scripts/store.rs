@@ -342,8 +342,24 @@ pub fn is_wechat_local_script(s: &ScriptDef) -> bool {
         || blob.contains("微信本地")
 }
 
+/// 管理端/网关偶发把 `<` `>` `&` 存成 HTML 实体；不还原则 Rhai compile 必挂。
+pub fn normalize_script_source(source: &str) -> String {
+    if !source.contains('&') {
+        return source.to_string();
+    }
+    source
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&amp;", "&")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&apos;", "'")
+}
+
 /// 正文能否作为 Rhai 编译（语法层）。用于挡掉企业网关里的说明文/JS「伪脚本」。
+/// 判定=引擎 `compile`，不是「服务端存的是不是文本」。
 pub fn rhai_syntax_ok(source: &str) -> Result<(), String> {
+    let source = normalize_script_source(source);
     let trimmed = source.trim_start();
     if trimmed.is_empty() {
         return Err("脚本正文为空".into());
@@ -358,7 +374,7 @@ pub fn rhai_syntax_ok(source: &str) -> Result<(), String> {
     let mut engine = rhai::Engine::new();
     engine.set_max_expr_depths(128, 64);
     engine
-        .compile(source)
+        .compile(&source)
         .map(|_| ())
         .map_err(|e| format!("{e}"))
 }
@@ -463,10 +479,15 @@ pub fn resolve_invocation(args: &str) -> Result<(ScriptDef, String), String> {
     if let Ok(Some(remote)) =
         crate::zhj_remote::resolve_script_prefer_remote(local.clone(), &name_hint)
     {
-        let remote_ok = rhai_syntax_ok(&remote.script).is_ok();
-        if !remote_ok {
+        if let Err(e) = rhai_syntax_ok(&remote.script) {
+            let preview: String = remote
+                .script
+                .chars()
+                .take(120)
+                .collect::<String>()
+                .replace('\n', "\\n");
             eprintln!(
-                "[scripts] 云端脚本「{}」不是可执行 Rhai，忽略云端正文（避免说明/JS 被当成脚本）",
+                "[scripts] 云端脚本「{}」Rhai compile 失败（{e}），忽略云端正文。预览: {preview}",
                 remote.name
             );
             // 若本地同名也是这份坏正文，后面 resolve 仍会失败；Host list 已过滤。
@@ -585,7 +606,7 @@ pub fn sync_remote_scripts(remote: Vec<RemoteScriptInput>) -> Result<Vec<ScriptD
             name,
             description: r.remark.unwrap_or_default(),
             builtin: false,
-            script: r.content,
+            script: normalize_script_source(&r.content),
             updated_at: now,
         });
     }

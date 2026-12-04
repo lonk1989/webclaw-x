@@ -276,11 +276,13 @@ function markProductPaths(
     } catch {
       /* ignore */
     }
+    // 资料库「生成文件」只认 source=present；tool/run 会被 Host 丢弃。
+    // promote 是脚本/跑批的正式交付，必须按 present 写入。
     doc.entries[key] = {
       sessionId: sid,
       markedAt,
       path,
-      source: 'tool',
+      source: 'present',
       name: basename(path),
       ...(typeof mtimeMs === 'number' ? { mtimeMs } : {}),
     }

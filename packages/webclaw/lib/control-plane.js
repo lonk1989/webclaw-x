@@ -68,12 +68,11 @@ function readNeedHumanFile(path, runDir) {
             (typeof raw.image_path === 'string' && raw.image_path) ||
             undefined;
         return {
-            prompt_id: typeof raw.prompt_id === 'string' ? raw.prompt_id : undefined,
+            ...(typeof raw.prompt_id === 'string' ? { prompt_id: raw.prompt_id } : {}),
             kind: typeof raw.kind === 'string' ? raw.kind : 'captcha',
-            hint: typeof raw.hint === 'string' ? raw.hint : undefined,
+            ...(typeof raw.hint === 'string' ? { hint: raw.hint } : {}),
             run_dir: runDir,
-            inbox_image: inbox,
-            image_path: inbox,
+            ...(inbox ? { inbox_image: inbox, image_path: inbox } : {}),
         };
     }
     catch {
@@ -154,8 +153,8 @@ function readJobsActive(home) {
         return {
             id: best.id,
             status: best.status,
-            startedAt: best.startedAt,
-            runDir: best.runDir,
+            ...(best.startedAt ? { startedAt: best.startedAt } : {}),
+            ...(best.runDir ? { runDir: best.runDir } : {}),
             source: 'jobs',
         };
     }
@@ -175,10 +174,11 @@ export function inspectControlPlane(home, opts = {}) {
     let activeRun = null;
     let needHuman = null;
     if (inProcess) {
+        const runDir = opts.activeRunDir || waitingFile?.runDir;
         activeRun = {
             id: 'in-process',
             status: waitingFile ? 'need_human' : 'running',
-            runDir: opts.activeRunDir || waitingFile?.runDir,
+            ...(runDir ? { runDir } : {}),
             source: 'in_process',
         };
     }
@@ -316,11 +316,14 @@ export function resetHome(home, opts = {}) {
         browserStopRequested: hard,
     };
 }
-/** Merge control-plane fields onto a lite `status` JSON object. */
-/** Detach plain JSON for dsh-tools (rejects undefined / non-JSON). */
+/**
+ * Detach a plain JSON value for dsh-tools (rejects `undefined` / non-JSON).
+ * Object keys with `undefined` are dropped; array holes become `null`.
+ */
 export function asLosslessJson(value) {
     return JSON.parse(JSON.stringify(value));
 }
+/** Merge control-plane fields onto a lite `status` JSON object. */
 export function mergeStatusControlPlane(status, home) {
     const control = inspectControlPlane(home);
     const need = control.needHuman;

@@ -1818,7 +1818,8 @@ fn scripts_run_cli(args: &[String]) -> Result<(), String> {
     } else {
         format!("{} {}", name.trim(), script_args.trim())
     };
-    let (script, rest) = crate::scripts::resolve_invocation(&invocation)?;
+    let (mut script, rest) = crate::scripts::resolve_invocation(&invocation)?;
+    script.script = crate::scripts::normalize_script_source(&script.script);
     if crate::scripts::is_wechat_local_script(&script) {
         return Err(format!(
             "脚本「{}」依赖微信本地资源，未通过 Host/scripts 对外暴露",
@@ -1826,8 +1827,14 @@ fn scripts_run_cli(args: &[String]) -> Result<(), String> {
         ));
     }
     if let Err(e) = crate::scripts::rhai_syntax_ok(&script.script) {
+        let preview: String = script
+            .script
+            .chars()
+            .take(160)
+            .collect::<String>()
+            .replace('\n', "\\n");
         return Err(format!(
-            "脚本「{}」不是可执行的 Rhai（{e}）。请用 webclaw_script_list 里的业务脚本（如「合并考勤数据」），不要跑说明文/测试模板。",
+            "脚本「{}」Rhai 语法编译失败（{e}）。判定方式=引擎 compile，不是看扩展名/是否文本。正文预览: {preview}",
             script.name
         ));
     }

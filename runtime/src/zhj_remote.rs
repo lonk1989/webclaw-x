@@ -243,11 +243,9 @@ fn parse_script_row(row: &Value) -> Option<RemoteScriptRow> {
     if row_name.is_empty() {
         return None;
     }
-    let content = row
-        .get("content")
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .to_string();
+    let content = crate::scripts::normalize_script_source(
+        row.get("content").and_then(|v| v.as_str()).unwrap_or(""),
+    );
     if content.trim().is_empty() {
         return None;
     }
