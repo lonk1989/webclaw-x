@@ -37,7 +37,24 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
+      # Same as release.yml: ort-sys copy-dylibs needs these dirs on Windows runners.
+      - name: Pre-create ort-sys dylib dirs (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $dirs = @(
+            'target/release',
+            'target/release/examples',
+            'target/release/deps',
+            'target/release/build',
+            'target/release/build/examples',
+            'target/release/build/deps'
+          )
+          New-Item -ItemType Directory -Force -Path $dirs | Out-Null
+
       - name: Build webclaw-lite
+        env:
+          RUST_BACKTRACE: '1'
         run: cargo build --release -p webclaw --bin webclaw-lite
 
       - name: Upload artifact
