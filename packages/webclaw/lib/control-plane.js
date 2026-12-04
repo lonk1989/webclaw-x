@@ -317,12 +317,17 @@ export function resetHome(home, opts = {}) {
     };
 }
 /** Merge control-plane fields onto a lite `status` JSON object. */
+/** Detach plain JSON for dsh-tools (rejects undefined / non-JSON). */
+export function asLosslessJson(value) {
+    return JSON.parse(JSON.stringify(value));
+}
 export function mergeStatusControlPlane(status, home) {
     const control = inspectControlPlane(home);
     const need = control.needHuman;
     const preview = previewPaths(home, need?.run_dir);
     const inbox = preview.captchaPath || preview.livePreviewPath || need?.inbox_image || null;
-    return {
+    // Must be lossless JSON — optional snap fields often leave `undefined` keys.
+    return asLosslessJson({
         ...status,
         busy: control.busy,
         activeRun: control.activeRun,
@@ -333,5 +338,5 @@ export function mergeStatusControlPlane(status, home) {
         inboxImage: inbox,
         preview: Object.keys(preview).length ? preview : null,
         controlSource: 'host_ts',
-    };
+    });
 }

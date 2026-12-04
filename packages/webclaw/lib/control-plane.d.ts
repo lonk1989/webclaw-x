@@ -69,5 +69,7 @@ export declare function clearStaleHitlMarkers(home: string, keepRunDir?: string)
 export declare function resetHome(home: string, opts?: {
     hard?: boolean;
 }): ResetResult;
+/** Detach a plain JSON value for dsh-tools (rejects `undefined` / non-JSON). */
+export declare function asLosslessJson<T>(value: T): T;
 /** Merge control-plane fields onto a lite `status` JSON object. */
 export declare function mergeStatusControlPlane(status: Record<string, any>, home: string): Record<string, any>;

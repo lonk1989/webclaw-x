@@ -139,12 +139,11 @@ function readNeedHumanFile(path: string, runDir: string): NeedHumanSnap | null {
       (typeof raw.image_path === 'string' && raw.image_path) ||
       undefined
     return {
-      prompt_id: typeof raw.prompt_id === 'string' ? raw.prompt_id : undefined,
+      ...(typeof raw.prompt_id === 'string' ? { prompt_id: raw.prompt_id } : {}),
       kind: typeof raw.kind === 'string' ? raw.kind : 'captcha',
-      hint: typeof raw.hint === 'string' ? raw.hint : undefined,
+      ...(typeof raw.hint === 'string' ? { hint: raw.hint } : {}),
       run_dir: runDir,
-      inbox_image: inbox,
-      image_path: inbox,
+      ...(inbox ? { inbox_image: inbox, image_path: inbox } : {}),
     }
   } catch {
     return { run_dir: runDir, kind: 'captcha' }
@@ -220,8 +219,8 @@ function readJobsActive(home: string): ActiveRunSnap | null {
     return {
       id: best.id,
       status: best.status,
-      startedAt: best.startedAt,
-      runDir: best.runDir,
+      ...(best.startedAt ? { startedAt: best.startedAt } : {}),
+      ...(best.runDir ? { runDir: best.runDir } : {}),
       source: 'jobs',
     }
   } catch {
@@ -246,10 +245,11 @@ export function inspectControlPlane(
   let needHuman: NeedHumanSnap | null = null
 
   if (inProcess) {
+    const runDir = opts.activeRunDir || waitingFile?.runDir
     activeRun = {
       id: 'in-process',
       status: waitingFile ? 'need_human' : 'running',
-      runDir: opts.activeRunDir || waitingFile?.runDir,
+      ...(runDir ? { runDir } : {}),
       source: 'in_process',
     }
   } else if (jobsActive) {
@@ -384,6 +384,14 @@ export function resetHome(home: string, opts: { hard?: boolean } = {}): ResetRes
   }
 }
 
+/**
+ * Detach a plain JSON value for dsh-tools (rejects `undefined` / non-JSON).
+ * Object keys with `undefined` are dropped; array holes become `null`.
+ */
+export function asLosslessJson<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T
+}
+
 /** Merge control-plane fields onto a lite `status` JSON object. */
 export function mergeStatusControlPlane(
   status: Record<string, any>,
@@ -393,7 +401,8 @@ export function mergeStatusControlPlane(
   const need = control.needHuman
   const preview = previewPaths(home, need?.run_dir)
   const inbox = preview.captchaPath || preview.livePreviewPath || need?.inbox_image || null
-  return {
+  // Must be lossless JSON — optional snap fields often leave `undefined` keys.
+  return asLosslessJson({
     ...status,
     busy: control.busy,
     activeRun: control.activeRun,
@@ -404,5 +413,5 @@ export function mergeStatusControlPlane(
     inboxImage: inbox,
     preview: Object.keys(preview).length ? preview : null,
     controlSource: 'host_ts',
-  }
+  })
 }
