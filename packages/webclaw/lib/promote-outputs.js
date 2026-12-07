@@ -243,12 +243,28 @@ function markProductPaths(dshHome, paths, sessionId) {
         if (!path)
             continue;
         const key = normalizeArtifactPath(path);
+        const name = basename(path);
+        const nameKey = name.toLowerCase();
         let mtimeMs;
         try {
             mtimeMs = statSync(path).mtimeMs;
         }
         catch {
             /* ignore */
+        }
+        // Drop sibling present rows for the same session+name (agent present of a
+        // copy + promote of outputs/ otherwise shows as duplicates in 资料库).
+        for (const [otherKey, other] of Object.entries(doc.entries)) {
+            if (otherKey === key)
+                continue;
+            if (other.source !== 'present')
+                continue;
+            if (other.sessionId !== sid)
+                continue;
+            const otherName = (other.name || basename(other.path || otherKey)).toLowerCase();
+            if (otherName !== nameKey)
+                continue;
+            delete doc.entries[otherKey];
         }
         // 资料库「生成文件」只认 source=present；tool/run 会被 Host 丢弃。
         // promote 是脚本/跑批的正式交付，必须按 present 写入。
@@ -257,7 +273,7 @@ function markProductPaths(dshHome, paths, sessionId) {
             markedAt,
             path,
             source: 'present',
-            name: basename(path),
+            name,
             ...(typeof mtimeMs === 'number' ? { mtimeMs } : {}),
         };
         marked += 1;
